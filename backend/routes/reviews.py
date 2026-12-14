@@ -12,6 +12,7 @@ Endpoints:
   GET    /api/stats                — get review statistics
 """
 
+import re
 from fastapi import APIRouter, HTTPException, Query, Depends
 from bson import ObjectId
 from bson.errors import InvalidId
@@ -90,7 +91,7 @@ async def get_all_reviews():
 async def search_reviews(q: str = Query(..., min_length=1, description="Search keyword")):
     """Search reviews by guest name, property name, or review text (case-insensitive)."""
     collection = get_reviews_collection()
-    regex = {"$regex": q, "$options": "i"}
+    regex = {"$regex": re.escape(q), "$options": "i"}
     cursor = collection.find({
         "$or": [
             {"review_text": regex},

@@ -12,10 +12,19 @@ import { createContext, useContext, useState } from 'react';
 
 const AuthContext = createContext(null);
 
-/** Decode JWT payload without a library (base64 decode middle segment). */
+/** Decode JWT payload without a library (base64url decode middle segment) and verify expiry. */
 function decodeToken(token) {
   try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(base64));
+    if (payload.exp && Date.now() >= payload.exp * 1000) {
+      return null;
+    }
+    if (!payload.sub || !payload.email) {
+      return null;
+    }
     return {
       id: payload.sub,
       email: payload.email,
@@ -28,7 +37,14 @@ function decodeToken(token) {
 }
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem('guestvoice_token'));
+  const [token, setToken] = useState(() => {
+    const t = localStorage.getItem('guestvoice_token');
+    if (t && !decodeToken(t)) {
+      localStorage.removeItem('guestvoice_token');
+      return null;
+    }
+    return t;
+  });
   const [user, setUser] = useState(() => {
     const t = localStorage.getItem('guestvoice_token');
     return t ? decodeToken(t) : null;
@@ -36,9 +52,11 @@ export function AuthProvider({ children }) {
 
   /** Called after successful login or register — saves token + decodes user. */
   function login(newToken) {
+    const decoded = decodeToken(newToken);
+    if (!decoded) return;
     localStorage.setItem('guestvoice_token', newToken);
     setToken(newToken);
-    setUser(decodeToken(newToken));
+    setUser(decoded);
   }
 
   /** Clears session — token and user removed from memory and storage. */
@@ -54,7 +72,7 @@ export function AuthProvider({ children }) {
       user,
       login,
       logout,
-      isAuthenticated: !!token,
+      isAuthenticated: !!token && !!user,
     }}>
       {children}
     </AuthContext.Provider>
